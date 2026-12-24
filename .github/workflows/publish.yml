@@ -1,0 +1,63 @@
+name: Publish auto-terminal-profile
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: auto-terminal-profile release tag (e.g. v9.0.0)
+        type: string
+        required: true
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      FORMULA: patrik-csak/tap/auto-terminal-profile
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: Homebrew/actions/setup-homebrew@0b16b605ebbe8881267b416ec353d8c56db035f2 # 2026.12.16.1
+        with:
+          brew-gh-api-token: ''
+
+      - run: sudo xcode-select --switch /Applications/Xcode_26.3.app
+
+      - run: |
+          brew bump-formula-pr \
+            --no-audit \
+            --write-only \
+            --url="$GITHUB_SERVER_URL/patrik-csak/auto-terminal-profile/archive/refs/tags/$TAG.tar.gz" \
+            "$FORMULA"
+
+      - name: Build the bottle
+        run: |
+          brew install --build-bottle "$FORMULA"
+          brew bottle \
+            --json \
+            --no-rebuild \
+            --root-url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/auto-terminal-profile-$TAG" \
+            "$FORMULA"
+
+      - name: Test installation from the bottle
+        run: |
+          brew uninstall "$FORMULA"
+          brew install ./*.bottle.tar.gz
+          brew test "$FORMULA"
+
+      - name: Publish the bottle and update the formula
+        env:
+          HOMEBREW_GITHUB_API_TOKEN: ${{ github.token }}
+        run: brew pr-upload --no-commit
+
+      - name: Show the updated formula
+        run: |
+          {
+            echo 'Copy the following into Formula/auto-terminal-profile.rb, then review and commit it manually'
+            echo
+            echo '```ruby'
+            cat Formula/auto-terminal-profile.rb
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
